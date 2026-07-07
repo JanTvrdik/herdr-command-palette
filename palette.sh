@@ -20,14 +20,23 @@ die() {
 command -v fzf >/dev/null 2>&1 || die "command-palette: fzf is not installed or not on PATH."
 command -v jq  >/dev/null 2>&1 || die "command-palette: jq is not installed or not on PATH."
 
+# Current platform in herdr's terms (darwin → macos, linux → linux). Used to drop
+# actions whose manifest scopes them to other platforms (e.g. *-windows variants),
+# so the palette only offers actions that can actually run here.
+cur_plat="$(uname -s | tr '[:upper:]' '[:lower:]')"
+[ "$cur_plat" = "darwin" ] && cur_plat="macos"
+
 # Each line: "<plugin_id>.<action_id>\t<plugin_id>.<action_id> <title>"
 # Field 1 is the fully-qualified id we invoke; field 2 is what fzf displays.
-# We hide our own plugin's actions (opening the palette from the palette is noise).
+# We hide our own plugin's actions (opening the palette from the palette is noise)
+# and drop actions scoped to platforms other than the current one. An action with
+# no/empty `platforms` is treated as cross-platform and always shown.
 lines="$(
   "$herdr_bin" plugin action list 2>/dev/null \
-    | jq -r --arg self "$self_plugin" '
+    | jq -r --arg self "$self_plugin" --arg plat "$cur_plat" '
         .result.actions[]
         | select(.plugin_id != $self)
+        | select((.platforms // []) as $p | ($p | length) == 0 or ($p | map(. == $plat) | any))
         | (.plugin_id + "." + .action_id) as $qid
         | [ $qid, ($qid + " " + .title) ]
         | @tsv

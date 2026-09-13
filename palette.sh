@@ -20,14 +20,23 @@ die() {
 command -v fzf >/dev/null 2>&1 || die "command-palette: fzf is not installed or not on PATH."
 command -v jq  >/dev/null 2>&1 || die "command-palette: jq is not installed or not on PATH."
 
+case "$(uname -s)" in
+  Darwin) platform="macos" ;;
+  Linux)  platform="linux" ;;
+  CYGWIN*|MINGW*|MSYS*) platform="windows" ;;
+  *)      platform="" ;;
+esac
+
 # Each line: "<plugin_id>.<action_id>\t<plugin_id>.<action_id> <title>"
 # Field 1 is the fully-qualified id we invoke; field 2 is what fzf displays.
-# We hide our own plugin's actions (opening the palette from the palette is noise).
+# We hide our own plugin's actions (opening the palette from the palette is noise),
+# and filter out actions that do not support the current host platform.
 lines="$(
   "$herdr_bin" plugin action list 2>/dev/null \
-    | jq -r --arg self "$self_plugin" '
+    | jq -r --arg self "$self_plugin" --arg platform "$platform" '
         .result.actions[]
         | select(.plugin_id != $self)
+        | select($platform == "" or .platforms == null or (.platforms | length) == 0 or (.platforms | index($platform) != null))
         | (.plugin_id + "." + .action_id) as $qid
         | [ $qid, ($qid + " " + .title) ]
         | @tsv
